@@ -1,0 +1,174 @@
+#!/bin/bash
+#
+# Copyright (C) 2026 Hugo Proost
+# Based on sslcertificates by Heinlein Support GmbH.
+# Copyright (C) 2013 Heinlein Support GmbH
+#          Robert Sander <r.sander@heinlein-support.de>
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# Modified 2026-12-09, Hugo Proost:
+# Section <<<ssl_certificates_cn>>>. Each certificate is one JSON object
+# with the subject CN, the issuer CN and O, the full subject and issuer,
+# and every subject alternative name.
+
+OPENSSL=$(command -v openssl)
+
+if [ ! -x "$OPENSSL" ]; then
+    exit 0
+fi
+
+CERT_DIRS="/etc/ssl/certs"
+
+if [ -n "${MK_CONFDIR:-}" ] && [ -r "$MK_CONFDIR/ssl_certificates_cn" ]; then
+    # shellcheck disable=SC1091
+    . "$MK_CONFDIR/ssl_certificates_cn"
+fi
+
+json_escape() {
+    local s=$1
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    s=${s//$'\b'/\\b}
+    s=${s//$'\f'/\\f}
+    s=${s//$'\n'/\\n}
+    s=${s//$'\r'/\\r}
+    s=${s//$'\t'/\\t}
+    printf '%s' "$s"
+}
+
+json_string() {
+    printf '"%s"' "$(json_escape "$1")"
+}
+
+# First matching line of an OpenSSL multiline DN.
+# $1 inform, $2 file, $3 subject|issuer, $4 attribute (commonName, organizationName)
+name_field() {
+    "$OPENSSL" x509 -inform "$1" -noout "-$3" -nameopt utf8,multiline -in "$2" 2>/dev/null \
+        | awk -v field="$4" '
+            {
+                line = $0
+                sub(/^[[:space:]]+/, "", line)
+                if (line ~ "^" field "[[:space:]]*=") {
+                    sub(/^[^=]*=[[:space:]]*/, "", line)
+                    print line
+                    exit
+                }
+            }
+        '
+}
+
+# RFC2253 DN with the "subject=" / "issuer=" prefix removed.
+full_dn() {
+    local line
+    line=$("$OPENSSL" x509 -inform "$1" -noout "-$3" -nameopt RFC2253,utf8 -in "$2" 2>/dev/null) || return 0
+    printf '%s' "${line#"$4"}"
+}
+
+# One comma-separated SAN line, or empty when the certificate has none.
+collect_sans() {
+    "$OPENSSL" x509 -inform "$1" -noout -ext subjectAltName -in "$2" 2>/dev/null \
+        | awk '
+            /Subject Alternative Name/ { next }
+            /No extensions in certificate/ { next }
+            /^[[:space:]]*$/ { next }
+            {
+                sub(/^[[:space:]]+/, "")
+                printf "%s%s", (out ? " " : ""), $0
+                out = 1
+            }
+            END { if (out) printf "\n" }
+        '
+}
+
+san_json() {
+    local line=$1 san first=1
+    printf '['
+    while IFS= read -r san; do
+        san=${san#"${san%%[![:space:]]*}"}
+        san=${san%"${san##*[![:space:]]}"}
+        [ -n "$san" ] || continue
+        if [ "$first" -eq 1 ]; then
+            first=0
+        else
+            printf ', '
+        fi
+        json_string "$san"
+    done <<EOF
+$(printf '%s\n' "$line" | tr ',' '\n')
+EOF
+    printf ']'
+}
+
+get_cert_info() {
+    certfile=$1
+    single=$2
+    if [ -f "$certfile" ] && [ -r "$certfile" ] && { [ ! -L "$certfile" ] || [ -n "$single" ]; } \
+        && ! [[ $certfile =~ .*~$ ]] \
+        && ! [[ $certfile =~ .*_CA.crt$ ]] \
+        && ! [[ $certfile =~ .*/ca-certificates.crt$ ]]; then
+        inform=DER
+        if grep -q -- '-----BEGIN CERTIFICATE-----' "$certfile"; then
+            inform=PEM
+        fi
+
+        subject_cn=$(name_field "$inform" "$certfile" subject commonName)
+        subject_dn=$(full_dn "$inform" "$certfile" subject "subject=")
+        [ -n "$subject_dn" ] || [ -n "$subject_cn" ] || return 0
+        if printf '%s\n%s\n' "$subject_cn" "$subject_dn" | grep -q '@snakeoil.dom'; then
+            return 0
+        fi
+
+        enddate=$("$OPENSSL" x509 -inform "$inform" -noout -enddate -in "$certfile" | cut -d "=" -f 2-) || return 0
+        end_epoch=$(date --date "$enddate" '+%s') || return 0
+        startdate=$("$OPENSSL" x509 -inform "$inform" -noout -startdate -in "$certfile" | cut -d "=" -f 2-) || return 0
+        start_epoch=$(date --date "$startdate" '+%s') || return 0
+        algosign=$("$OPENSSL" x509 -inform "$inform" -noout -text -in "$certfile" | awk '/Signature Algorithm: / { print $3; exit }')
+        issuer_hash=$("$OPENSSL" x509 -inform "$inform" -noout -issuer_hash -in "$certfile")
+        issuer_cn=$(name_field "$inform" "$certfile" issuer commonName)
+        issuer_o=$(name_field "$inform" "$certfile" issuer organizationName)
+        issuer_dn=$(full_dn "$inform" "$certfile" issuer "issuer=")
+        fingerprint=$("$OPENSSL" x509 -inform "$inform" -noout -fingerprint -sha1 -in "$certfile" | cut -d "=" -f 2-)
+        sans=$(collect_sans "$inform" "$certfile")
+
+        printf '{"file": %s, "thumb": %s, "starts": %s, "expires": %s, "algosign": %s, "issuer_hash": %s, "issuer": %s, "issuer_cn": %s, "issuer_o": %s, "subj": %s, "subject_cn": %s, "subjAltName": %s}\n' \
+            "$(json_string "$certfile")" \
+            "$(json_string "$fingerprint")" \
+            "$start_epoch" \
+            "$end_epoch" \
+            "$(json_string "$algosign")" \
+            "$(json_string "$issuer_hash")" \
+            "$(json_string "$issuer_dn")" \
+            "$(json_string "$issuer_cn")" \
+            "$(json_string "$issuer_o")" \
+            "$(json_string "$subject_dn")" \
+            "$(json_string "$subject_cn")" \
+            "$(san_json "$sans")"
+    fi
+}
+
+echo '<<<ssl_certificates_cn:sep(0)>>>'
+
+for dir in $CERT_DIRS; do
+    if [ -d "$dir" ]; then
+        for certfile in "$dir"/*; do
+            [ -e "$certfile" ] || continue
+            get_cert_info "$certfile"
+        done
+    else
+        get_cert_info "$dir" 1
+    fi
+done
+
+exit 0

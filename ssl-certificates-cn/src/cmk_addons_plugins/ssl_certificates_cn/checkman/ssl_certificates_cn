@@ -1,0 +1,32 @@
+title: SSL certificate (CN naming)
+agents: linux, windows
+catalog: app
+license: GPLv2
+distribution: Hugo Proost
+description:
+ Monitors the remaining lifetime of X.509 certificates reported by the
+ {ssl_certificates_cn} agent plug-in.
+
+ On Linux the plug-in reads certificate files with OpenSSL. On Windows it
+ reads the certificate store. The service is called {SSL Certificate <item>}.
+ The item is chosen at discovery: the subject common name (CN), the first
+ subject alternative name, or the file path (Linux) / thumbprint (Windows).
+ An optional issuer suffix appends the issuer in parentheses, for example
+ {www.example.com (R11)}. The issuer common name is used when present,
+ otherwise the issuer organization (O), otherwise the full issuer DN.
+
+ The details list every subject alternative name, one per line.
+
+ The metric {lifetime_remaining} is Checkmk's built-in metric.
+
+item:
+ The name chosen during discovery. With the default settings this is the
+ subject common name. A certificate without that name uses the file path
+ or the thumbprint. Duplicate items on one host get the issuer appended
+ and then a { #2}, { #3} suffix. The certificate that expires latest keeps
+ the name without a number.
+
+discovery:
+ One service per certificate. Certificates whose total lifetime is shorter
+ than the configured minimum are skipped. Discovery parameters are the rule
+ {SSL certificates (CN naming) discovery}.
