@@ -3,14 +3,17 @@
 """SNMP check for per-outlet power on APC rack PDUs.
 
 Check plugin name: apc_rackpdu_outlet_power. One service per metered outlet.
-The service item is the full description:
+The service item is the outlet number only:
 
-    Meter Outlet 12 Server A
-    Meter Outlet 1.12 Server A     (module display id, when more than one PDU is present)
+    Meter Outlet Port 12
+
+The name configured on the PDU is not part of the item. It is placed at the
+start of the summary: "Server A, Power: 123 W, Current: 0.6 A, Energy: 45.6 kWh".
+A daisy chain is not supported for naming: each PDU repeats outlet numbers, so
+two modules would discover the same item.
 
 Power, current and energy come from PowerNet-MIB rPDU2OutletMeteredStatusTable.
 On a switched metered-by-outlet PDU the switched status table adds on/off state.
-The summary is "Power: 123 W, Current: 0.6 A, Energy: 45.6 kWh".
 """
 
 import re
@@ -95,7 +98,7 @@ _SWITCH_STATUS = {
     SWITCH_OFF: "off",
     SWITCH_ON: "on",
 }
-_ITEM = re.compile(r"^Meter Outlet (?:(?P<module>\d+)\.)?(?P<number>\d+)(?: (?P<name>.*))?$")
+_ITEM = re.compile(r"^Meter Outlet Port (?P<number>\d+)$")
 
 
 @dataclass(frozen=True)
@@ -236,20 +239,13 @@ def _sort_key(outlet: Outlet) -> tuple[tuple[int, int | str], tuple[int, int | s
     return (piece(outlet.module), piece(outlet.number or outlet.index), outlet.index)
 
 
-def multiple_modules(section: Section) -> bool:
-    """True when the walk contains more than one PDU display id (daisy chain, up to 32)."""
-    return len({outlet.module for outlet in section.values()}) > 1
+def service_item(outlet: Outlet) -> str:
+    """Item is the outlet number only. The PDU name is not included.
 
-
-def service_item(outlet: Outlet, multiple: bool) -> str:
-    number = outlet.number or outlet.index
-    if multiple and outlet.module:
-        head = f"Meter Outlet {outlet.module}.{number}"
-    else:
-        head = f"Meter Outlet {number}"
-    if outlet.name:
-        return f"{head} {outlet.name}"
-    return head
+    A daisy chain repeats outlet numbers on every module, so those PDUs would
+    discover the same item twice. Naming does not add the module id.
+    """
+    return f"Meter Outlet Port {outlet.number or outlet.index}"
 
 
 def _include(outlet: Outlet, params: Mapping[str, object]) -> bool:
@@ -266,17 +262,11 @@ def _include(outlet: Outlet, params: Mapping[str, object]) -> bool:
 def discover_apc_rackpdu_outlet_power(
     params: Mapping[str, object], section: Section
 ) -> DiscoveryResult:
-    multiple = multiple_modules(section)
-    seen: set[str] = set()
     for outlet in sorted(section.values(), key=_sort_key):
         if not _include(outlet, params):
             continue
-        item = service_item(outlet, multiple)
-        if item in seen:
-            item = f"{item} [{outlet.index}]"
-        seen.add(item)
         yield Service(
-            item=item,
+            item=service_item(outlet),
             parameters={
                 "snmp_index": outlet.index,
                 "module": outlet.module,
@@ -320,20 +310,12 @@ def _find_outlet(item: str, params: Mapping[str, object], section: Section) -> O
     match = _ITEM.match(item)
     if match is None:
         return None
-    module = match.group("module")
     number = match.group("number")
-    name = (match.group("name") or "").strip()
-    found: list[Outlet] = []
-    for outlet in section.values():
-        if (outlet.number or outlet.index) != number:
-            continue
-        if module is not None and outlet.module != module:
-            continue
-        if module is None and multiple_modules(section) and outlet.module:
-            continue
-        if name and outlet.name != name:
-            continue
-        found.append(outlet)
+    found = [
+        outlet
+        for outlet in section.values()
+        if (outlet.number or outlet.index) == number
+    ]
     if len(found) == 1:
         return found[0]
     return None
@@ -365,6 +347,8 @@ def check_apc_rackpdu_outlet_power(
         return
 
     reported = False
+    if outlet.name:
+        yield Result(state=State.OK, summary=outlet.name)
     if outlet.power_raw is not None:
         reported = True
         yield from check_levels(

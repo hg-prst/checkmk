@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Service items are `Meter Outlet Port <number>`, for example `Meter Outlet Port 1` and `Meter Outlet Port 12`. The outlet name configured on the PDU is no longer part of the item, and the PDU module id is not included.
+- The outlet name is placed at the start of the summary, for example `Server A, Power: 123 W, Current: 0.6 A, Energy: 45.6 kWh`. An empty name is omitted, so the summary starts with `Power:`.
+- Item names changed again. Existing services need a rediscovery. After discovery the old `Meter Outlet …` services disappear and the `Meter Outlet Port …` services appear. Rules that match the old service item need to be updated.
+- Daisy-chained PDUs are not supported for naming. Each module repeats outlet numbers, so two PDUs would discover the same item.
+- The discovery options to skip unnamed outlets and switched-off outlets are unchanged. The outlet name is still read for the unnamed filter.
+
 ## 1.1.0
 
 - Service names start with `Meter Outlet` instead of `Outlet`. Examples: `Meter Outlet 12 Server A`, `Meter Outlet 12`, and `Meter Outlet 1.12 Server A` when more than one PDU module is present.

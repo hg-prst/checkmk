@@ -85,7 +85,7 @@ def _levels(title: str, direction: LevelDirection, unit: str, hint: tuple[float,
                 "Optional warning and critical thresholds. Without a value the check "
                 "does not apply a threshold for this direction. The service item "
                 "condition is a regular expression on the service description, for "
-                "example 'Meter Outlet 12 Server A' or 'Meter Outlet 1\\..*' for every outlet of module 1."
+                "example 'Meter Outlet Port 12'."
             ),
             form_spec_template=Float(unit_symbol=unit),
             level_direction=direction,
@@ -184,8 +184,8 @@ rule_spec_apc_rackpdu_outlet_power = CheckParameters(
             title=Title("Service item"),
             help_text=Help(
                 "Regular expression matched against the service item, which is the full "
-                "service description. Examples: 'Meter Outlet 12 Server A', 'Meter Outlet 1.12 Spare', "
-                "or 'Meter Outlet 1\\..*' for every outlet of module 1."
+                "service description. The item is 'Meter Outlet Port <number>', for example "
+                "'Meter Outlet Port 12'. The name configured on the PDU is not part of the item."
             ),
             custom_validate=(validators.LengthInRange(min_value=1),),
         ),
