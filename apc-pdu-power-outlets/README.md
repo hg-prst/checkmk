@@ -1,6 +1,6 @@
 # APC rack PDU outlet power
 
-Checkmk **2.4** extension package (MKP) `apc_pdu_power_outlets` **1.0.0**. It reads
+Checkmk **2.4** extension package (MKP) `apc_pdu_power_outlets` **1.1.0**. It reads
 per-outlet power, current and energy on APC (Schneider) rack PDUs over SNMP
 (PowerNet-MIB `rPDU2OutletMeteredStatusTable`).
 
@@ -13,9 +13,9 @@ one service per metered outlet:
 
 | Situation | Service (default) |
 |---|---|
-| One PDU, outlet 12 named `Server A` | `Outlet 12 Server A` |
-| One PDU, outlet 12 with no name | `Outlet 12` |
-| Several PDUs in a daisy chain, module 1 outlet 12 named `Spare` | `Outlet 1.12 Spare` |
+| One PDU, outlet 12 named `Server A` | `Meter Outlet 12 Server A` |
+| One PDU, outlet 12 with no name | `Meter Outlet 12` |
+| Several PDUs in a daisy chain, module 1 outlet 12 named `Spare` | `Meter Outlet 1.12 Spare` |
 
 The module is the display id of that PDU (1–32). It is added only when the
 SNMP walk contains more than one module, so a single PDU does not get a
@@ -60,9 +60,18 @@ and in either case `rPDU2OutletMeteredTableSize` (`.1.3.6.1.4.1.318.1.1.26.9.3.0
 exists. Other APC devices, and rack PDUs without the rPDU2 outlet-metering tree,
 are left to the built-in `apc_rackpdu_*` checks and to `apc_rackpdu_ext_env`.
 
+## Upgrade from 1.0.0
+
+The package name is still `apc_pdu_power_outlets`, so installing 1.1.0 replaces
+1.0.0. Service items changed from `Outlet …` to `Meter Outlet …`. After
+**Activate changes**, run service discovery on the PDU. The old services
+disappear and the new names appear. A rule that matches the service item on
+the old name, for example `Outlet 12 Server A`, has to be updated to
+`Meter Outlet 12 Server A`.
+
 ## Installation
 
-Download `apc_pdu_power_outlets-1.0.0.mkp` (see `dist/`).
+Download `apc_pdu_power_outlets-1.1.0.mkp` (see `dist/`).
 
 ### Via the GUI (Enterprise/Cloud edition)
 
@@ -75,14 +84,14 @@ Download `apc_pdu_power_outlets-1.0.0.mkp` (see `dist/`).
 ```bash
 # as the site user
 su - <sitename>
-mkp add /tmp/apc_pdu_power_outlets-1.0.0.mkp
-mkp enable apc_pdu_power_outlets 1.0.0
+mkp add /tmp/apc_pdu_power_outlets-1.1.0.mkp
+mkp enable apc_pdu_power_outlets 1.1.0
 mkp list
 cmk -R
 ```
 
-Removal: `mkp disable apc_pdu_power_outlets 1.0.0` and then
-`mkp remove apc_pdu_power_outlets 1.0.0`.
+Removal: `mkp disable apc_pdu_power_outlets 1.1.0` and then
+`mkp remove apc_pdu_power_outlets 1.1.0`.
 
 After installation the files are in
 `~/local/lib/python3/cmk_addons/plugins/apc_pdu_power_outlets/`:
@@ -156,14 +165,18 @@ That is why there are two pages.
 
 (Ruleset `apc_rackpdu_outlet_power_discovery`, topic Power.)
 
-Without a rule every metered outlet becomes a service, including outlets at 0 W
-and outlets with an empty name.
+Without a rule every metered outlet becomes a service, including outlets at 0 W,
+outlets with an empty name, and outlets whose switch is off.
 
 - **Skip outlets with zero power** — drop an outlet whose power reading is exactly 0 W.
   An outlet that does not report power is kept.
 - **Skip unnamed outlets** — drop an outlet whose name on the PDU is empty.
+- **Skip switched-off outlets** — drop an outlet whose `rPDU2OutletSwitchedStatusState`
+  is off (1). An outlet that is on is kept. An outlet with no row in
+  `rPDU2OutletSwitchedStatusTable` (`.1.3.6.1.4.1.318.1.1.26.9.2.3.1`) is kept,
+  so a metered-only PDU is unchanged.
 
-Both can be set. **Then run service discovery again.**
+The filters can be combined. **Then run service discovery again.**
 
 ### Levels
 
@@ -183,9 +196,9 @@ state is unknown.
 The **Service item** condition is a regular expression on the service item, and that
 item is the full service name. Examples:
 
-- `Outlet 12 Server A` — that outlet
-- `Outlet 1\.12 Spare` — module 1, outlet 12
-- `Outlet 1\..*` — every outlet of module 1
+- `Meter Outlet 12 Server A` — that outlet
+- `Meter Outlet 1\.12 Spare` — module 1, outlet 12
+- `Meter Outlet 1\..*` — every outlet of module 1
 
 Leave the item condition empty to apply the rule to every outlet of the selected hosts.
 Checkmk compares the upper limit with `>=` and the lower limit with `<`. Exactly
@@ -227,7 +240,7 @@ tests/
 ```
 
 ```bash
-python3 build_mkp.py                 # -> dist/apc_pdu_power_outlets-1.0.0.mkp
+python3 build_mkp.py                 # -> dist/apc_pdu_power_outlets-1.1.0.mkp
 python3 build_mkp.py --version 1.0.1
 ```
 

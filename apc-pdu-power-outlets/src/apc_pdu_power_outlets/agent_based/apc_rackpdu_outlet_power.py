@@ -5,8 +5,8 @@
 Check plugin name: apc_rackpdu_outlet_power. One service per metered outlet.
 The service item is the full description:
 
-    Outlet 12 Server A
-    Outlet 1.12 Server A     (module display id, when more than one PDU is present)
+    Meter Outlet 12 Server A
+    Meter Outlet 1.12 Server A     (module display id, when more than one PDU is present)
 
 Power, current and energy come from PowerNet-MIB rPDU2OutletMeteredStatusTable.
 On a switched metered-by-outlet PDU the switched status table adds on/off state.
@@ -78,6 +78,7 @@ CHECK_DEFAULT_PARAMETERS: dict[str, object] = {
 DISCOVERY_DEFAULT_PARAMETERS: dict[str, object] = {
     "skip_zero_power": False,
     "skip_unnamed": False,
+    "skip_switched_off": False,
 }
 
 _LOAD_STATUS = {
@@ -94,7 +95,7 @@ _SWITCH_STATUS = {
     SWITCH_OFF: "off",
     SWITCH_ON: "on",
 }
-_ITEM = re.compile(r"^Outlet (?:(?P<module>\d+)\.)?(?P<number>\d+)(?: (?P<name>.*))?$")
+_ITEM = re.compile(r"^Meter Outlet (?:(?P<module>\d+)\.)?(?P<number>\d+)(?: (?P<name>.*))?$")
 
 
 @dataclass(frozen=True)
@@ -243,9 +244,9 @@ def multiple_modules(section: Section) -> bool:
 def service_item(outlet: Outlet, multiple: bool) -> str:
     number = outlet.number or outlet.index
     if multiple and outlet.module:
-        head = f"Outlet {outlet.module}.{number}"
+        head = f"Meter Outlet {outlet.module}.{number}"
     else:
-        head = f"Outlet {number}"
+        head = f"Meter Outlet {number}"
     if outlet.name:
         return f"{head} {outlet.name}"
     return head
@@ -255,6 +256,9 @@ def _include(outlet: Outlet, params: Mapping[str, object]) -> bool:
     if _flag(params, "skip_zero_power") and outlet.power_raw == 0:
         return False
     if _flag(params, "skip_unnamed") and not outlet.name:
+        return False
+    # Off is rPDU2OutletSwitchedStatusState off (1). No switched row means keep the outlet.
+    if _flag(params, "skip_switched_off") and outlet.switch_state == SWITCH_OFF:
         return False
     return True
 
