@@ -114,10 +114,10 @@ class ParseDiscoverCheckTest(unittest.TestCase):
         self.assertEqual(
             [(service.item, service.parameters["snmp_index"]) for service in services],
             [
-                ("Outlet 1.1 Server A", "1"),
-                ("Outlet 1.2", "2"),
-                ("Outlet 1.12 Spare", "3"),
-                ("Outlet 2.1 Server B", "4"),
+                ("Meter Outlet 1.1 Server A", "1"),
+                ("Meter Outlet 1.2", "2"),
+                ("Meter Outlet 1.12 Spare", "3"),
+                ("Meter Outlet 2.1 Server B", "4"),
             ],
         )
 
@@ -135,7 +135,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
                 agent.DISCOVERY_DEFAULT_PARAMETERS, section
             )
         ]
-        self.assertEqual(items, ["Outlet 1 Server A", "Outlet 12"])
+        self.assertEqual(items, ["Meter Outlet 1 Server A", "Meter Outlet 12"])
 
     def test_discovery_can_skip_zero_power_and_unnamed_outlets(self):
         zero = [
@@ -144,7 +144,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
                 {"skip_zero_power": True}, self.section
             )
         ]
-        self.assertEqual(zero, ["Outlet 1.1 Server A", "Outlet 1.12 Spare", "Outlet 2.1 Server B"])
+        self.assertEqual(zero, ["Meter Outlet 1.1 Server A", "Meter Outlet 1.12 Spare", "Meter Outlet 2.1 Server B"])
 
         unnamed = [
             service.item
@@ -152,13 +152,36 @@ class ParseDiscoverCheckTest(unittest.TestCase):
                 {"skip_unnamed": True}, self.section
             )
         ]
-        self.assertNotIn("Outlet 1.2", unnamed)
-        self.assertIn("Outlet 1.1 Server A", unnamed)
+        self.assertNotIn("Meter Outlet 1.2", unnamed)
+        self.assertIn("Meter Outlet 1.1 Server A", unnamed)
+
+    def test_discovery_can_skip_switched_off_outlets(self):
+        # Outlet index 3 is switched off. Index 2 has no switched row. Index 1 is on.
+        default = [
+            service.item
+            for service in agent.discover_apc_rackpdu_outlet_power(
+                agent.DISCOVERY_DEFAULT_PARAMETERS, self.section
+            )
+        ]
+        self.assertIn("Meter Outlet 1.12 Spare", default)
+        self.assertIn("Meter Outlet 1.2", default)
+
+        skipped = [
+            service.item
+            for service in agent.discover_apc_rackpdu_outlet_power(
+                {"skip_switched_off": True}, self.section
+            )
+        ]
+        self.assertNotIn("Meter Outlet 1.12 Spare", skipped)
+        self.assertIn("Meter Outlet 1.1 Server A", skipped)
+        self.assertIn("Meter Outlet 2.1 Server B", skipped)
+        # No switched status: still discovered.
+        self.assertIn("Meter Outlet 1.2", skipped)
 
     def test_summary_scales_current_and_energy(self):
         params = {**agent.CHECK_DEFAULT_PARAMETERS, "snmp_index": "1"}
         summaries, metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Outlet 1.1 Server A", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet 1.1 Server A", params, self.section)
         )
         self.assertEqual(
             [item.summary for item in summaries],
@@ -179,7 +202,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
             "power_levels_upper": ("fixed", (1500.0, 2000.0)),
         }
         summaries, metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Outlet 1.12 Spare", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet 1.12 Spare", params, self.section)
         )
         power = next(item for item in summaries if item.summary.startswith("Power:"))
         self.assertEqual(power.state, State.WARN)
@@ -192,7 +215,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
     def test_overload_is_critical_and_unknown_switch_command_is_warning(self):
         params = {**agent.CHECK_DEFAULT_PARAMETERS, "snmp_index": "4"}
         summaries, _metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Outlet 2.1 Server B", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet 2.1 Server B", params, self.section)
         )
         by_summary = {item.summary: item.state for item in summaries}
         self.assertEqual(by_summary["Power: 2500 W"], State.OK)
@@ -208,7 +231,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
             "current_levels_lower": ("fixed", (1.0, 0.5)),
         }
         summaries, _metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Outlet 1.1 Server A", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet 1.1 Server A", params, self.section)
         )
         current = next(item for item in summaries if item.summary.startswith("Current:"))
         # 0.6 A is below the warning of 1.0 A and not below the critical of 0.5 A.
@@ -219,7 +242,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
         (result,) = [
             item
             for item in agent.check_apc_rackpdu_outlet_power(
-                "Outlet 9.9 Gone",
+                "Meter Outlet 9.9 Gone",
                 {**agent.CHECK_DEFAULT_PARAMETERS, "snmp_index": "99"},
                 self.section,
             )
@@ -230,7 +253,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
 
         summaries, metrics = _summaries_and_metrics(
             agent.check_apc_rackpdu_outlet_power(
-                "Outlet 1.1 Server A", agent.CHECK_DEFAULT_PARAMETERS, self.section
+                "Meter Outlet 1.1 Server A", agent.CHECK_DEFAULT_PARAMETERS, self.section
             )
         )
         self.assertEqual(summaries[0].summary, "Power: 123 W")
@@ -244,7 +267,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
         (result,) = [
             item
             for item in agent.check_apc_rackpdu_outlet_power(
-                "Outlet 1 Dead", agent.CHECK_DEFAULT_PARAMETERS, section
+                "Meter Outlet 1 Dead", agent.CHECK_DEFAULT_PARAMETERS, section
             )
             if isinstance(item, Result) and item.summary
         ]

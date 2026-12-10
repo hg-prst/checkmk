@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Service names start with `Meter Outlet` instead of `Outlet`. Examples: `Meter Outlet 12 Server A`, `Meter Outlet 12`, and `Meter Outlet 1.12 Server A` when more than one PDU module is present.
+- Existing services need a rediscovery because the item names change. After discovery the old `Outlet …` services disappear and the `Meter Outlet …` services appear. Rules that match the old service item need to be updated.
+- The discovery rule `apc_rackpdu_outlet_power_discovery` can skip outlets that are switched off (`rPDU2OutletSwitchedStatusState` off in `rPDU2OutletSwitchedStatusTable`). The default is to discover them. An outlet with no switched status is always discovered.
+
 ## 1.0.0
 
 - First version: SNMP check `apc_rackpdu_outlet_power` for per-outlet power on APC rack PDUs (PowerNet-MIB `rPDU2OutletMeteredStatusTable`).

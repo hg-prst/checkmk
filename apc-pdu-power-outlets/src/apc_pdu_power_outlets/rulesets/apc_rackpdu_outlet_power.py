@@ -35,7 +35,7 @@ def _discovery_form() -> Dictionary:
         title=Title("APC rack PDU outlet discovery"),
         help_text=Help(
             "By default every metered outlet is discovered. "
-            "Enable a filter to skip outlets that are idle or unnamed. "
+            "Enable a filter to skip outlets that are idle, unnamed or switched off. "
             "Run service discovery again after changing this."
         ),
         elements={
@@ -59,6 +59,19 @@ def _discovery_form() -> Dictionary:
                     prefill=DefaultValue(False),
                 ),
             ),
+            "skip_switched_off": DictElement(
+                required=False,
+                parameter_form=BooleanChoice(
+                    title=Title("Skip switched-off outlets"),
+                    label=Label("Do not discover outlets whose switch is off"),
+                    help_text=Help(
+                        "Uses rPDU2OutletSwitchedStatusState from the switched outlet status "
+                        "table. Off is skipped. On is discovered. An outlet with no switched "
+                        "status, including a metered-only PDU, is always discovered."
+                    ),
+                    prefill=DefaultValue(False),
+                ),
+            ),
         },
     )
 
@@ -72,7 +85,7 @@ def _levels(title: str, direction: LevelDirection, unit: str, hint: tuple[float,
                 "Optional warning and critical thresholds. Without a value the check "
                 "does not apply a threshold for this direction. The service item "
                 "condition is a regular expression on the service description, for "
-                "example 'Outlet 12 Server A' or 'Outlet 1\\..*' for every outlet of module 1."
+                "example 'Meter Outlet 12 Server A' or 'Meter Outlet 1\\..*' for every outlet of module 1."
             ),
             form_spec_template=Float(unit_symbol=unit),
             level_direction=direction,
@@ -155,7 +168,7 @@ rule_spec_apc_rackpdu_outlet_power_discovery = DiscoveryParameters(
     topic=Topic.POWER,
     parameter_form=_discovery_form,
     help_text=Help(
-        "Skip idle or unnamed outlets of check apc_rackpdu_outlet_power. "
+        "Skip idle, unnamed or switched-off outlets of check apc_rackpdu_outlet_power. "
         "Rediscover services after a change. Without a rule every metered outlet is discovered."
     ),
 )
@@ -171,8 +184,8 @@ rule_spec_apc_rackpdu_outlet_power = CheckParameters(
             title=Title("Service item"),
             help_text=Help(
                 "Regular expression matched against the service item, which is the full "
-                "service description. Examples: 'Outlet 12 Server A', 'Outlet 1.12 Spare', "
-                "or 'Outlet 1\\..*' for every outlet of module 1."
+                "service description. Examples: 'Meter Outlet 12 Server A', 'Meter Outlet 1.12 Spare', "
+                "or 'Meter Outlet 1\\..*' for every outlet of module 1."
             ),
             custom_validate=(validators.LengthInRange(min_value=1),),
         ),
