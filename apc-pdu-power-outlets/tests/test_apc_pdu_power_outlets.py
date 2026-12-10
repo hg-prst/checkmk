@@ -107,21 +107,23 @@ class ParseDiscoverCheckTest(unittest.TestCase):
         self.assertIsNone(outlet.peak_raw)
         self.assertIsNone(outlet.energy_raw)
 
-    def test_discovery_names_one_service_per_outlet_and_includes_the_module(self):
+    def test_discovery_names_are_port_numbers_without_the_outlet_name(self):
         services = list(
             agent.discover_apc_rackpdu_outlet_power(agent.DISCOVERY_DEFAULT_PARAMETERS, self.section)
         )
+        # Module 1 outlet 1 and module 2 outlet 1 share the item. Daisy chains are not renamed apart.
         self.assertEqual(
             [(service.item, service.parameters["snmp_index"]) for service in services],
             [
-                ("Meter Outlet 1.1 Server A", "1"),
-                ("Meter Outlet 1.2", "2"),
-                ("Meter Outlet 1.12 Spare", "3"),
-                ("Meter Outlet 2.1 Server B", "4"),
+                ("Meter Outlet Port 1", "1"),
+                ("Meter Outlet Port 2", "2"),
+                ("Meter Outlet Port 12", "3"),
+                ("Meter Outlet Port 1", "4"),
             ],
         )
+        self.assertTrue(all("Server" not in service.item and "Spare" not in service.item for service in services))
 
-    def test_single_module_omits_the_module_and_an_empty_name(self):
+    def test_single_module_uses_the_outlet_number_only(self):
         section = agent.parse_apc_rackpdu_outlet_power([
             [
                 _metered(1, 1, "Server A", 1, 2, 6, 123, 200, 456),
@@ -135,7 +137,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
                 agent.DISCOVERY_DEFAULT_PARAMETERS, section
             )
         ]
-        self.assertEqual(items, ["Meter Outlet 1 Server A", "Meter Outlet 12"])
+        self.assertEqual(items, ["Meter Outlet Port 1", "Meter Outlet Port 12"])
 
     def test_discovery_can_skip_zero_power_and_unnamed_outlets(self):
         zero = [
@@ -144,7 +146,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
                 {"skip_zero_power": True}, self.section
             )
         ]
-        self.assertEqual(zero, ["Meter Outlet 1.1 Server A", "Meter Outlet 1.12 Spare", "Meter Outlet 2.1 Server B"])
+        self.assertEqual(zero, ["Meter Outlet Port 1", "Meter Outlet Port 12", "Meter Outlet Port 1"])
 
         unnamed = [
             service.item
@@ -152,19 +154,20 @@ class ParseDiscoverCheckTest(unittest.TestCase):
                 {"skip_unnamed": True}, self.section
             )
         ]
-        self.assertNotIn("Meter Outlet 1.2", unnamed)
-        self.assertIn("Meter Outlet 1.1 Server A", unnamed)
+        self.assertNotIn("Meter Outlet Port 2", unnamed)
+        self.assertIn("Meter Outlet Port 1", unnamed)
+        self.assertIn("Meter Outlet Port 12", unnamed)
 
     def test_discovery_can_skip_switched_off_outlets(self):
-        # Outlet index 3 is switched off. Index 2 has no switched row. Index 1 is on.
+        # Outlet index 3 (port 12) is switched off. Index 2 has no switched row. Index 1 is on.
         default = [
             service.item
             for service in agent.discover_apc_rackpdu_outlet_power(
                 agent.DISCOVERY_DEFAULT_PARAMETERS, self.section
             )
         ]
-        self.assertIn("Meter Outlet 1.12 Spare", default)
-        self.assertIn("Meter Outlet 1.2", default)
+        self.assertIn("Meter Outlet Port 12", default)
+        self.assertIn("Meter Outlet Port 2", default)
 
         skipped = [
             service.item
@@ -172,20 +175,19 @@ class ParseDiscoverCheckTest(unittest.TestCase):
                 {"skip_switched_off": True}, self.section
             )
         ]
-        self.assertNotIn("Meter Outlet 1.12 Spare", skipped)
-        self.assertIn("Meter Outlet 1.1 Server A", skipped)
-        self.assertIn("Meter Outlet 2.1 Server B", skipped)
+        self.assertNotIn("Meter Outlet Port 12", skipped)
+        self.assertIn("Meter Outlet Port 1", skipped)
         # No switched status: still discovered.
-        self.assertIn("Meter Outlet 1.2", skipped)
+        self.assertIn("Meter Outlet Port 2", skipped)
 
     def test_summary_scales_current_and_energy(self):
         params = {**agent.CHECK_DEFAULT_PARAMETERS, "snmp_index": "1"}
         summaries, metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Meter Outlet 1.1 Server A", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet Port 1", params, self.section)
         )
         self.assertEqual(
             [item.summary for item in summaries],
-            ["Power: 123 W", "Current: 0.6 A", "Energy: 45.6 kWh"],
+            ["Server A", "Power: 123 W", "Current: 0.6 A", "Energy: 45.6 kWh"],
         )
         self.assertTrue(all(item.state is State.OK for item in summaries))
         by_name = {metric.name: metric for metric in metrics}
@@ -195,6 +197,20 @@ class ParseDiscoverCheckTest(unittest.TestCase):
         self.assertEqual(by_name["peak_power"].value, 200.0)
         self.assertEqual(by_name["power"].levels, (None, None))
 
+        unnamed = agent.parse_apc_rackpdu_outlet_power([
+            [_metered(2, 1, "", 2, 2, 0, 0, 0, 10)],
+            [],
+        ])
+        blank, _metrics = _summaries_and_metrics(
+            agent.check_apc_rackpdu_outlet_power(
+                "Meter Outlet Port 2", agent.CHECK_DEFAULT_PARAMETERS, unnamed
+            )
+        )
+        self.assertEqual(
+            [item.summary for item in blank],
+            ["Power: 0 W", "Current: 0.0 A", "Energy: 1.0 kWh"],
+        )
+
     def test_upper_power_level_and_device_near_overload(self):
         params = {
             **agent.CHECK_DEFAULT_PARAMETERS,
@@ -202,7 +218,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
             "power_levels_upper": ("fixed", (1500.0, 2000.0)),
         }
         summaries, metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Meter Outlet 1.12 Spare", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet Port 12", params, self.section)
         )
         power = next(item for item in summaries if item.summary.startswith("Power:"))
         self.assertEqual(power.state, State.WARN)
@@ -215,9 +231,10 @@ class ParseDiscoverCheckTest(unittest.TestCase):
     def test_overload_is_critical_and_unknown_switch_command_is_warning(self):
         params = {**agent.CHECK_DEFAULT_PARAMETERS, "snmp_index": "4"}
         summaries, _metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Meter Outlet 2.1 Server B", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet Port 1", params, self.section)
         )
         by_summary = {item.summary: item.state for item in summaries}
+        self.assertEqual(by_summary["Server B"], State.OK)
         self.assertEqual(by_summary["Power: 2500 W"], State.OK)
         self.assertEqual(by_summary["Current: 16.0 A"], State.OK)
         self.assertEqual(by_summary["Energy: 8.0 kWh"], State.OK)
@@ -231,7 +248,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
             "current_levels_lower": ("fixed", (1.0, 0.5)),
         }
         summaries, _metrics = _summaries_and_metrics(
-            agent.check_apc_rackpdu_outlet_power("Meter Outlet 1.1 Server A", params, self.section)
+            agent.check_apc_rackpdu_outlet_power("Meter Outlet Port 1", params, self.section)
         )
         current = next(item for item in summaries if item.summary.startswith("Current:"))
         # 0.6 A is below the warning of 1.0 A and not below the critical of 0.5 A.
@@ -242,7 +259,7 @@ class ParseDiscoverCheckTest(unittest.TestCase):
         (result,) = [
             item
             for item in agent.check_apc_rackpdu_outlet_power(
-                "Meter Outlet 9.9 Gone",
+                "Meter Outlet Port 99",
                 {**agent.CHECK_DEFAULT_PARAMETERS, "snmp_index": "99"},
                 self.section,
             )
@@ -251,28 +268,41 @@ class ParseDiscoverCheckTest(unittest.TestCase):
         self.assertEqual(result.state, State.UNKNOWN)
         self.assertIn("disappeared", result.summary)
 
+        # Port 12 is unique in the sample, so the item alone finds the row.
         summaries, metrics = _summaries_and_metrics(
             agent.check_apc_rackpdu_outlet_power(
-                "Meter Outlet 1.1 Server A", agent.CHECK_DEFAULT_PARAMETERS, self.section
+                "Meter Outlet Port 12", agent.CHECK_DEFAULT_PARAMETERS, self.section
             )
         )
-        self.assertEqual(summaries[0].summary, "Power: 123 W")
-        self.assertEqual(metrics_by_name(metrics)["energy"].value, 45600.0)
+        self.assertEqual(summaries[0].summary, "Spare")
+        self.assertEqual(summaries[1].summary, "Power: 1800 W")
+        self.assertEqual(metrics_by_name(metrics)["power"].value, 1800.0)
+
+        # Two modules both have outlet 1, so the item alone is ambiguous.
+        (ambiguous,) = [
+            item
+            for item in agent.check_apc_rackpdu_outlet_power(
+                "Meter Outlet Port 1", agent.CHECK_DEFAULT_PARAMETERS, self.section
+            )
+            if isinstance(item, Result) and item.summary
+        ]
+        self.assertEqual(ambiguous.state, State.UNKNOWN)
 
     def test_no_reading_is_unknown(self):
         section = agent.parse_apc_rackpdu_outlet_power([
             [_metered(1, 1, "Dead", 1, 2, -1, -1, -1, -1)],
             [],
         ])
-        (result,) = [
+        results = [
             item
             for item in agent.check_apc_rackpdu_outlet_power(
-                "Meter Outlet 1 Dead", agent.CHECK_DEFAULT_PARAMETERS, section
+                "Meter Outlet Port 1", agent.CHECK_DEFAULT_PARAMETERS, section
             )
             if isinstance(item, Result) and item.summary
         ]
-        self.assertEqual(result.state, State.UNKNOWN)
-        self.assertIn("No power", result.summary)
+        self.assertEqual(results[0].summary, "Dead")
+        unknown = next(item for item in results if item.state is State.UNKNOWN)
+        self.assertIn("No power", unknown.summary)
 
     def test_detect_targets_apc_pdus_and_the_metered_columns(self):
         detect = agent.snmp_section_apc_rackpdu_outlet_power.detect

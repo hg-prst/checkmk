@@ -67,7 +67,7 @@ class TestAgainstCmk24(unittest.TestCase):
     def test_manifest(self):
         manifest = self.manifest
         self.assertIsInstance(manifest, Manifest)
-        self.assertEqual((manifest.name, str(manifest.version)), ("apc_pdu_power_outlets", "1.1.0"))
+        self.assertEqual((manifest.name, str(manifest.version)), ("apc_pdu_power_outlets", "1.2.0"))
         self.assertEqual(manifest.version_min_required, "2.4.0")
         self.assertEqual(manifest.version_packaged, "2.4.0")
         self.assertIsNone(manifest.version_usable_until)

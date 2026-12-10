@@ -1,6 +1,6 @@
 # APC rack PDU outlet power
 
-Checkmk **2.4** extension package (MKP) `apc_pdu_power_outlets` **1.1.0**. It reads
+Checkmk **2.4** extension package (MKP) `apc_pdu_power_outlets` **1.2.0**. It reads
 per-outlet power, current and energy on APC (Schneider) rack PDUs over SNMP
 (PowerNet-MIB `rPDU2OutletMeteredStatusTable`).
 
@@ -11,21 +11,26 @@ used by other rPDU2 metered-by-outlet models.
 There is **one check plug-in**, `apc_rackpdu_outlet_power`. Discovery creates
 one service per metered outlet:
 
-| Situation | Service (default) |
+| Situation | Service |
 |---|---|
-| One PDU, outlet 12 named `Server A` | `Meter Outlet 12 Server A` |
-| One PDU, outlet 12 with no name | `Meter Outlet 12` |
-| Several PDUs in a daisy chain, module 1 outlet 12 named `Spare` | `Meter Outlet 1.12 Spare` |
+| Outlet 1 | `Meter Outlet Port 1` |
+| Outlet 12, whether or not it has a name | `Meter Outlet Port 12` |
 
-The module is the display id of that PDU (1–32). It is added only when the
-SNMP walk contains more than one module, so a single PDU does not get a
-`1.` prefix. Outlet numbers come from the PDU (`rPDU2OutletMeteredStatusNumber`),
-not from the SNMP row index.
+The item is only the outlet number from the PDU (`rPDU2OutletMeteredStatusNumber`),
+not the SNMP row index and not the name configured on the outlet. The module
+display id is not part of the name.
 
-The plug-in output is `Power: 123 W, Current: 0.6 A, Energy: 45.6 kWh`.
-Threshold text (`warn/crit at …` / `warn/crit below …`) is added to the power
-or current part when that level is not OK. A device load state of near
-overload or overload is added after the readings.
+Daisy-chained PDUs are not supported for naming. Each PDU in a chain of up to
+32 repeats outlet numbers, so module 1 outlet 12 and module 2 outlet 12 would
+both be discovered as `Meter Outlet Port 12`. Checkmk then has two services with
+the same item. Use one PDU per host.
+
+The plug-in output starts with the outlet name when the PDU has one:
+`Server A, Power: 123 W, Current: 0.6 A, Energy: 45.6 kWh`. An empty name is
+left out, so the summary starts with `Power:`. Threshold text
+(`warn/crit at …` / `warn/crit below …`) is added to the power or current part
+when that level is not OK. A device load state of near overload or overload is
+added after the readings.
 
 | Metric | Checkmk metric | Unit in the metric | Shown as |
 |---|---|---|---|
@@ -60,18 +65,19 @@ and in either case `rPDU2OutletMeteredTableSize` (`.1.3.6.1.4.1.318.1.1.26.9.3.0
 exists. Other APC devices, and rack PDUs without the rPDU2 outlet-metering tree,
 are left to the built-in `apc_rackpdu_*` checks and to `apc_rackpdu_ext_env`.
 
-## Upgrade from 1.0.0
+## Upgrade from 1.1.0 or 1.0.0
 
-The package name is still `apc_pdu_power_outlets`, so installing 1.1.0 replaces
-1.0.0. Service items changed from `Outlet …` to `Meter Outlet …`. After
-**Activate changes**, run service discovery on the PDU. The old services
+The package name is still `apc_pdu_power_outlets`, so installing 1.2.0 replaces
+the previous version. Service items changed again, to `Meter Outlet Port <number>`.
+The outlet name is no longer in the item; it is the first part of the summary.
+After **Activate changes**, run service discovery on the PDU. The old services
 disappear and the new names appear. A rule that matches the service item on
-the old name, for example `Outlet 12 Server A`, has to be updated to
-`Meter Outlet 12 Server A`.
+an older name, for example `Meter Outlet 12 Server A` or `Outlet 12 Server A`,
+has to be updated to `Meter Outlet Port 12`.
 
 ## Installation
 
-Download `apc_pdu_power_outlets-1.1.0.mkp` (see `dist/`).
+Download `apc_pdu_power_outlets-1.2.0.mkp` (see `dist/`).
 
 ### Via the GUI (Enterprise/Cloud edition)
 
@@ -84,14 +90,14 @@ Download `apc_pdu_power_outlets-1.1.0.mkp` (see `dist/`).
 ```bash
 # as the site user
 su - <sitename>
-mkp add /tmp/apc_pdu_power_outlets-1.1.0.mkp
-mkp enable apc_pdu_power_outlets 1.1.0
+mkp add /tmp/apc_pdu_power_outlets-1.2.0.mkp
+mkp enable apc_pdu_power_outlets 1.2.0
 mkp list
 cmk -R
 ```
 
-Removal: `mkp disable apc_pdu_power_outlets 1.1.0` and then
-`mkp remove apc_pdu_power_outlets 1.1.0`.
+Removal: `mkp disable apc_pdu_power_outlets 1.2.0` and then
+`mkp remove apc_pdu_power_outlets 1.2.0`.
 
 After installation the files are in
 `~/local/lib/python3/cmk_addons/plugins/apc_pdu_power_outlets/`:
@@ -196,9 +202,8 @@ state is unknown.
 The **Service item** condition is a regular expression on the service item, and that
 item is the full service name. Examples:
 
-- `Meter Outlet 12 Server A` — that outlet
-- `Meter Outlet 1\.12 Spare` — module 1, outlet 12
-- `Meter Outlet 1\..*` — every outlet of module 1
+- `Meter Outlet Port 12` — that outlet
+- `Meter Outlet Port 1` — outlet 1
 
 Leave the item condition empty to apply the rule to every outlet of the selected hosts.
 Checkmk compares the upper limit with `>=` and the lower limit with `<`. Exactly
@@ -240,7 +245,7 @@ tests/
 ```
 
 ```bash
-python3 build_mkp.py                 # -> dist/apc_pdu_power_outlets-1.1.0.mkp
+python3 build_mkp.py                 # -> dist/apc_pdu_power_outlets-1.2.0.mkp
 python3 build_mkp.py --version 1.0.1
 ```
 

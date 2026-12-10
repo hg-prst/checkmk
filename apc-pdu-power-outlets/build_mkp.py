@@ -29,10 +29,11 @@ MANIFEST = {
     "description": (
         "SNMP check apc_rackpdu_outlet_power for per-outlet power, current and energy on APC "
         "(Schneider) rack PDUs (PowerNet-MIB rPDU2OutletMeteredStatusTable). One service per "
-        "outlet, named Meter Outlet <number> <name>, with optional upper and lower levels for power "
+        "outlet, named Meter Outlet Port <number>. The PDU outlet name is shown at the start of the "
+        "summary. Optional upper and lower levels for power "
         "and current."
     ),
-    "version": "1.1.0",
+    "version": "1.2.0",
     "version.packaged": "2.4.0",
     "version.min_required": "2.4.0",
     "version.usable_until": None,
